@@ -67,7 +67,7 @@ function App() {
               }
             />
             <Route
-              path="/assistant/context"
+              path="/assistant/:projectId/context"
               element={
                 <ProtectedRoute>
                   <ContextBuilder />
@@ -75,7 +75,7 @@ function App() {
               }
             />
             <Route
-              path="/assistant/architecture"
+              path="/assistant/:projectId/architecture"
               element={
                 <ProtectedRoute>
                   <ArchitecturePlanner />
@@ -83,7 +83,7 @@ function App() {
               }
             />
             <Route
-              path="/assistant/prd-generator"
+              path="/assistant/:projectId/prd-generator"
               element={
                 <ProtectedRoute>
                   <PRDGenerator />

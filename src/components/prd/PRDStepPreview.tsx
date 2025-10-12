@@ -13,6 +13,9 @@ interface PRDStepPreviewProps {
   onDeleteDocument: (documentId: string) => Promise<void>;
   onSaveDocument?: (documentId: string, content: Record<string, unknown>) => Promise<void>;
   isSaving?: boolean;
+  onMarkComplete?: () => Promise<void> | void;
+  isCompleting?: boolean;
+  projectStatus?: string;
 }
 
 const EXPORT_FORMATS: Array<{ label: string; value: 'markdown' | 'pdf' | 'docx' }> = [
@@ -31,6 +34,9 @@ export function PRDStepPreview({
   onDeleteDocument,
   onSaveDocument,
   isSaving = false,
+  onMarkComplete,
+  isCompleting = false,
+  projectStatus,
 }: PRDStepPreviewProps) {
   const activeDocument = selectedDocument || generatedDocument || null;
   const [isEditMode, setIsEditMode] = useState(false);
@@ -178,6 +184,22 @@ export function PRDStepPreview({
                 );
               })}
             </div>
+
+            {onMarkComplete && projectStatus !== 'complete' && (
+              <div className="rounded-2xl border border-green-500/30 bg-green-500/10 p-5 space-y-3">
+                <h4 className="text-lg font-semibold text-white">Ready to wrap?</h4>
+                <p className="text-sm text-green-100">
+                  When you’re confident in this PRD, mark the project as complete. You can always revisit later.
+                </p>
+                <Button
+                  onClick={onMarkComplete}
+                  disabled={isCompleting}
+                  className="bg-gradient-to-r from-emerald-500 to-lime-500 text-white hover:from-emerald-400 hover:to-lime-400"
+                >
+                  {isCompleting ? 'Marking complete…' : 'Mark Project Complete'}
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex h-full min-h-[320px] items-center justify-center text-center">

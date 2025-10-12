@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import type { GeneratePRDParams, PRDDocument } from '../../types';
 import { Button } from '../ui/Button';
 import { PRDStepRequirements } from './PRDStepRequirements';
@@ -14,6 +14,7 @@ import {
   usePRDDocuments,
   useUpdatePRD,
 } from '../../hooks/usePRDGenerator';
+import { useAssistantProject, useUpdateAssistantProject } from '../../hooks/useAssistantProjects';
 import { loadContextPackage, loadBlueprintSnapshot, loadTasksSnapshot } from '../../lib/assistantStorage';
 import { toast } from 'sonner';
 
@@ -40,7 +41,11 @@ const STEPS = [
   { id: 'preview', title: 'Preview & Export', description: 'Review, download, and share' },
 ] as const;
 
-export function PRDGeneratorWizard() {
+interface PRDGeneratorWizardProps {
+  projectId?: string;
+}
+
+export function PRDGeneratorWizard({ projectId }: PRDGeneratorWizardProps) {
   const [currentStep, setCurrentStep] = useState(0);
   const [formData, setFormData] = useState<WizardFormData>(INITIAL_FORM);
   const [generatedDocument, setGeneratedDocument] = useState<PRDDocument | null>(null);
@@ -52,6 +57,8 @@ export function PRDGeneratorWizard() {
   const exportMutation = useExportPRD();
   const deleteMutation = useDeletePRD();
   const updateMutation = useUpdatePRD();
+  const projectQuery = useAssistantProject(projectId);
+  const updateProject = useUpdateAssistantProject();
 
   const documents = documentsQuery.data ?? [];
 
@@ -105,6 +112,34 @@ export function PRDGeneratorWizard() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (projectQuery.data) {
+      const project = projectQuery.data;
+      setFormData((prev) => ({
+        ...prev,
+        projectName: project.name,
+        description: project.context_summary || project.idea || prev.description,
+        targetAudience: prev.targetAudience,
+      }));
+
+      if (project.context_package) {
+        const pkg = project.context_package as any;
+        setFormData((prev) => ({
+          ...prev,
+          projectType: normalizeProjectType(pkg.projectType || prev.projectType),
+        }));
+      }
+
+      if (project.prd_document_id) {
+        const existing = documents.find((doc) => doc.id === project.prd_document_id);
+        if (existing) {
+          setGeneratedDocument(existing);
+          setSelectedDocumentId(existing.id);
+        }
+      }
+    }
+  }, [projectQuery.data, documents]);
 
   const mergedDocuments = useMemo(() => {
     const list = [...documents];
@@ -163,6 +198,16 @@ export function PRDGeneratorWizard() {
       setGeneratedDocument(result.document);
       setSelectedDocumentId(result.document.id);
       setCurrentStep(2);
+
+      if (projectId) {
+        await updateProject.mutateAsync({
+          id: projectId,
+          updates: {
+            status: 'review',
+            prd_document_id: result.document.id,
+          },
+        });
+      }
     } catch {
       // handled in mutation
     }
@@ -245,6 +290,39 @@ export function PRDGeneratorWizard() {
   const progress = ((currentStep + 1) / STEPS.length) * 100;
   const prdReady = !!generatedDocument;
   const disableNext = currentStep === 1 && !prdReady;
+
+  const [markingComplete, setMarkingComplete] = useState(false);
+
+  const handleMarkComplete = async () => {
+    if (!projectId) return;
+    try {
+      setMarkingComplete(true);
+      await updateProject.mutateAsync({
+        id: projectId,
+        updates: { status: 'complete' },
+      });
+      toast.success('Project marked complete');
+    } finally {
+      setMarkingComplete(false);
+    }
+  };
+
+  if (projectId && projectQuery.isLoading) {
+    return (
+      <div className="flex h-[400px] items-center justify-center text-gray-300">
+        <Loader2 className="h-6 w-6 animate-spin" />
+        <span className="ml-3">Loading project…</span>
+      </div>
+    );
+  }
+
+  if (projectId && projectQuery.isFetched && !projectQuery.data) {
+    return (
+      <div className="rounded-3xl border border-white/10 bg-white/5 p-6 text-center text-gray-300">
+        <p>Project not found.</p>
+      </div>
+    );
+  }
 
   const goNext = () => {
     if (disableNext) return;
@@ -331,6 +409,9 @@ export function PRDGeneratorWizard() {
             onDeleteDocument={handleDelete}
             onSaveDocument={handleSave}
             isSaving={updateMutation.isPending}
+            onMarkComplete={projectId ? handleMarkComplete : undefined}
+            isCompleting={markingComplete || updateProject.isPending}
+            projectStatus={projectQuery.data?.status}
           />
         )}
       </div>

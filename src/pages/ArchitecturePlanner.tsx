@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { PRDStepArchitecture } from '../components/prd/PRDStepArchitecture';
 import { PRDStepTasks } from '../components/prd/PRDStepTasks';
 import { Input } from '../components/ui/Input';
 import { Textarea } from '../components/ui/Textarea';
+import { Button } from '../components/ui/Button';
 import { useGenerateBlueprint, useGenerateTasks, useSaveCLITasks } from '../hooks/useBlueprint';
+import { useAssistantProject, useUpdateAssistantProject } from '../hooks/useAssistantProjects';
 import type {
   BlueprintResponse,
   CLITaskResponse,
@@ -20,7 +24,6 @@ import {
   saveTasksSnapshot,
   clearTasksSnapshot,
 } from '../lib/assistantStorage';
-import { toast } from 'sonner';
 
 type PlannerFormData = Partial<GeneratePRDParams> & {
   goals?: string[];
@@ -39,6 +42,8 @@ const INITIAL_FORM: PlannerFormData = {
 };
 
 export function ArchitecturePlanner() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const navigate = useNavigate();
   const [formData, setFormData] = useState<PlannerFormData>(INITIAL_FORM);
   const [blueprint, setBlueprint] = useState<BlueprintResponse | null>(null);
   const [cliTasks, setCliTasks] = useState<CLITaskResponse | null>(null);
@@ -46,8 +51,15 @@ export function ArchitecturePlanner() {
   const blueprintMutation = useGenerateBlueprint();
   const tasksMutation = useGenerateTasks();
   const saveTasksMutation = useSaveCLITasks();
+  const projectQuery = useAssistantProject(projectId);
+  const updateProject = useUpdateAssistantProject();
 
   useEffect(() => {
+    if (!projectId && projectQuery.isFetched) {
+      navigate('/assistant');
+      return;
+    }
+
     const context = loadContextPackage();
     if (context) {
       setFormData((prev) => ({
@@ -69,7 +81,29 @@ export function ArchitecturePlanner() {
     if (storedTasks) {
       setCliTasks(storedTasks);
     }
-  }, []);
+  }, [projectId, projectQuery.isFetched, navigate]);
+
+  useEffect(() => {
+    if (projectQuery.data) {
+      const project = projectQuery.data;
+      setFormData((prev) => ({
+        ...prev,
+        projectName: project.name,
+        description: project.context_summary || project.idea || prev.description,
+        targetAudience: prev.targetAudience,
+      }));
+
+      if (project.architecture_overview) {
+        setBlueprint(project.architecture_overview as BlueprintResponse);
+        saveBlueprintSnapshot(project.architecture_overview as BlueprintResponse);
+      }
+
+      if (project.tasks_plan) {
+        setCliTasks(project.tasks_plan as CLITaskResponse);
+        saveTasksSnapshot(project.tasks_plan as CLITaskResponse);
+      }
+    }
+  }, [projectQuery.data]);
 
   const updateFormData = (updates: Partial<GeneratePRDParams> & { goals?: string[]; constraints?: string[] }) => {
     setFormData((prev) => {
@@ -93,6 +127,16 @@ export function ArchitecturePlanner() {
       saveBlueprintSnapshot(result);
       setCliTasks(null);
       clearTasksSnapshot();
+
+      if (projectId) {
+        await updateProject.mutateAsync({
+          id: projectId,
+          updates: {
+            status: 'planning',
+            architecture_overview: result,
+          },
+        });
+      }
     } catch {
       // handled in hook
     }
@@ -110,79 +154,117 @@ export function ArchitecturePlanner() {
       if (blueprintId && result.tasks?.length) {
         await saveTasksMutation.mutateAsync({ blueprintId, tasks: result.tasks });
       }
+
+      if (projectId) {
+        await updateProject.mutateAsync({
+          id: projectId,
+          updates: {
+            status: 'build',
+            tasks_plan: result,
+          },
+        });
+      }
     } catch {
       // handled in hook
     }
   };
 
-  const handleCopyAdvice = () => {
-    toast.info('Tips: Copy any file or prompt blocks directly into your AI assistant.');
-  };
+  const readyToPlan = Boolean(projectQuery.data);
 
   return (
     <AppLayout>
       <div className="space-y-8">
-        <header className="space-y-2">
-          <p className="text-sm uppercase tracking-[0.2em] text-purple-300">Project Assistant</p>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-purple-400 to-fuchsia-400 bg-clip-text text-transparent">
-            Architecture & Task Planner
-          </h1>
-          <p className="text-gray-300 max-w-3xl">
-            Turn your idea into a clear plan. Generate architecture notes and a CLI-friendly task list you can drop straight into Claude, Cursor, or CMD Copilot.
-          </p>
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-2">
+            <p className="text-sm uppercase tracking-[0.2em] text-purple-300">Project Assistant</p>
+            <h1 className="text-3xl font-bold bg-gradient-to-r from-purple-400 to-fuchsia-400 bg-clip-text text-transparent">
+              Architecture & Task Planner
+            </h1>
+            <p className="text-gray-300 max-w-3xl">
+              Turn your idea into a clear plan. Generate architecture notes and a CLI-friendly task list you can drop straight into your AI coding assistant.
+            </p>
+          </div>
+          <Link to="/assistant">
+            <Button variant="outline" className="border-white/20 text-gray-200 hover:bg-white/10">
+              Back to projects
+            </Button>
+          </Link>
         </header>
 
-        <div className="rounded-3xl border border-white/10 bg-white/5 p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-white">Project snapshot</h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Input
-              label="Project name"
-              value={formData.projectName || ''}
-              onChange={(event) => updateFormData({ projectName: event.target.value })}
-              placeholder="Untitled Project"
-            />
-            <Input
-              label="Primary audience"
-              value={formData.targetAudience || ''}
-              onChange={(event) => updateFormData({ targetAudience: event.target.value })}
-              placeholder="General audience"
-            />
+        {projectQuery.isLoading ? (
+          <div className="flex items-center justify-center py-20 text-gray-300">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            <span className="ml-3">Loading project…</span>
           </div>
-          <Textarea
-            label="One-line summary"
-            value={formData.description || ''}
-            onChange={(event) => updateFormData({ description: event.target.value })}
-            placeholder="Brief description to keep AI grounded"
-          />
-        </div>
+        ) : !readyToPlan ? (
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-6 text-center text-gray-300">
+            <p>Project not found.</p>
+            <Link to="/assistant">
+              <Button className="mt-4">Return to dashboard</Button>
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="rounded-3xl border border-white/10 bg-white/5 p-6 space-y-4">
+              <h2 className="text-lg font-semibold text-white">Project snapshot</h2>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Input
+                  label="Project name"
+                  value={formData.projectName || ''}
+                  onChange={(event) => updateFormData({ projectName: event.target.value })}
+                  placeholder="Untitled Project"
+                />
+                <Input
+                  label="Primary audience"
+                  value={formData.targetAudience || ''}
+                  onChange={(event) => updateFormData({ targetAudience: event.target.value })}
+                  placeholder="General audience"
+                />
+              </div>
+              <Textarea
+                label="One-line summary"
+                value={formData.description || ''}
+                onChange={(event) => updateFormData({ description: event.target.value })}
+                placeholder="Brief description to keep AI grounded"
+              />
+            </div>
 
-        <PRDStepArchitecture
-          formData={formData}
-          updateFormData={updateFormData}
-          onGenerate={handleGenerateBlueprint}
-          blueprint={blueprint}
-          isGenerating={blueprintMutation.isPending}
-        />
+            <PRDStepArchitecture
+              formData={formData}
+              updateFormData={updateFormData}
+              onGenerate={handleGenerateBlueprint}
+              blueprint={blueprint}
+              isGenerating={blueprintMutation.isPending}
+            />
 
-        <PRDStepTasks
-          formData={formData}
-          blueprintSummary={blueprint?.architecture.summary || null}
-          onGenerate={handleGenerateTasks}
-          tasks={cliTasks}
-          isGenerating={tasksMutation.isPending}
-        />
+            <PRDStepTasks
+              formData={formData}
+              blueprintSummary={blueprint?.architecture.summary || null}
+              onGenerate={handleGenerateTasks}
+              tasks={cliTasks}
+              isGenerating={tasksMutation.isPending}
+            />
 
-        <div className="rounded-3xl border border-white/10 bg-white/5 p-6 text-sm text-gray-300">
-          <p>
-            Once you’re happy with the plan, head to the PRD generator to turn these decisions into a polished document. Need a reminder? {''}
-            <button onClick={handleCopyAdvice} className="text-purple-200 underline hover:text-white">
-              Tips for working with AI copilots
-            </button>
-          </p>
-        </div>
+            <div className="rounded-3xl border border-white/10 bg-white/5 p-6 text-sm text-gray-300">
+              <p>
+                Once you’re happy with the plan, head to the PRD generator to turn these decisions into a polished document. Need a reminder?{' '}
+                <button onClick={() => toastInfo()} className="text-purple-200 underline hover:text-white">
+                  Tips for working with AI copilots
+                </button>
+              </p>
+            </div>
+          </>
+        )}
       </div>
     </AppLayout>
   );
+}
+
+function toastInfo() {
+  // dynamic import to avoid circular issues
+  import('sonner').then(({ toast }) => {
+    toast.info('Copy the generated prompts directly into your assistant after reviewing the context files.');
+  });
 }
 
 function normalizeProjectType(value: string | undefined): PlannerFormData['projectType'] {

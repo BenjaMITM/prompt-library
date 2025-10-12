@@ -76,6 +76,11 @@ app.post('/api/context-package', async (req, res) => {
   return handler(req, res);
 });
 
+app.all('/api/assistant-projects', async (req, res) => {
+  const handler = await loadHandler('assistant-projects.js');
+  return handler(req, res);
+});
+
 // Create Vite server in middleware mode
 const vite = await createViteServer({
   server: { middlewareMode: true },
