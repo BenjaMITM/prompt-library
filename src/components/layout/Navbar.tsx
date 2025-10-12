@@ -59,14 +59,16 @@ export function Navbar() {
                   </Link>
                   <Link
                     to="/assistant"
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
+                    className={`flex items-center gap-3 px-5 py-2.5 rounded-2xl transition-all border ${
                       location.pathname.startsWith('/assistant')
-                        ? 'bg-gradient-to-r from-purple-600/20 to-fuchsia-600/20 border border-purple-500/30 text-white'
-                        : 'text-gray-300 hover:bg-white/10 hover:text-white'
+                        ? 'bg-gradient-to-r from-purple-500 to-fuchsia-500 border-transparent text-white shadow-lg shadow-purple-500/40'
+                        : 'border-purple-500/40 text-white hover:bg-gradient-to-r hover:from-purple-500/30 hover:to-fuchsia-500/30'
                     }`}
                   >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Assistant</span>
+                    <div className="p-1.5 rounded-xl bg-white/20">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <span className="text-sm font-semibold tracking-wide uppercase">Nova</span>
                   </Link>
                 </div>
 
